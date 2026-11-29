@@ -1,0 +1,45 @@
+// ===================================================================
+// Add these two methods to InventoryService (UC04 class, teammate #2).
+// They belong to UC13: UC14 Verify Sale Item Availability, and the
+// stock deduction when a sale is confirmed. Also add the import:
+//     import java.util.*;   (for Map, HashMap, UUID)
+// ===================================================================
+
+    /** UC14 - Verify Sale Item Availability. Does not change stock. */
+    public InventoryItem checkAvailability(String idOrBarcode, int quantity) throws ValidationException {
+        InventoryItem item = findItem(idOrBarcode);
+        if (item == null) {                                              // UC14 alt 1a
+            throw new ValidationException("Item not found: " + idOrBarcode);
+        }
+        if (quantity <= 0) {                                             // UC14 alt 2a
+            throw new ValidationException("Quantity must be a positive number.");
+        }
+        if (!item.hasStock(quantity)) {                                  // UC14 alt 2a
+            throw new ValidationException("Not enough stock for " + item.getName()
+                    + ". Available: " + item.getAvailableQuantity());
+        }
+        return item;
+    }
+
+    /**
+     * Deducts the quantities of a confirmed sale exactly once and records one
+     * SALE movement per line. All lines are checked first, so either every
+     * line is deducted or nothing is changed.
+     */
+    public void deductStock(Sale sale) throws ValidationException {
+        Map<InventoryItem, Integer> needed = new HashMap<>();
+        for (SaleLine line : sale.getLines()) {
+            needed.merge(line.getItem(), line.getQuantity(), Integer::sum);
+        }
+        for (Map.Entry<InventoryItem, Integer> e : needed.entrySet()) {   // check everything first
+            if (!e.getKey().hasStock(e.getValue())) {
+                throw new ValidationException("Not enough stock for " + e.getKey().getName()
+                        + ". Available: " + e.getKey().getAvailableQuantity());
+            }
+        }
+        for (SaleLine line : sale.getLines()) {                           // then deduct
+            line.getItem().decreaseQuantity(line.getQuantity());
+            inventoryRepository.recordMovement(new InventoryMovement(UUID.randomUUID().toString(),
+                    line.getItem(), MovementType.SALE, line.getQuantity(), sale.getSaleId()));
+        }
+    }
