@@ -1,0 +1,57 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam DefaultFontName "DejaVu Sans"
+skinparam DefaultFontSize 15
+skinparam dpi 145
+skinparam maxMessageSize 180
+skinparam ParticipantPadding 4
+skinparam sequence {
+ ArrowColor #285451
+ LifeLineBorderColor #709892
+ ParticipantBackgroundColor #E5F2EF
+ ParticipantBorderColor #32665E
+ ActorBorderColor #24564D
+ GroupBorderColor #839590
+ GroupHeaderBackgroundColor #E5EFED
+ GroupBackgroundColor #FFFFFF
+}
+actor "Inventory Manager" as Manager
+boundary "PearlMartApp" as UI
+control "InventoryController" as Goods
+database "Inventory" as Store
+opt Find an existing item
+ Manager -> UI : Enter ID or scan barcode
+ UI -> Goods : lookup(key)
+ Goods -> Store : find(key)
+ Store --> Goods : Matching item or empty result
+ Goods --> UI : Show details or new-item guidance
+end
+Manager -> UI : Enter details and confirm addition
+alt Register new item
+ UI -> Goods : register(details, quantity)
+ Goods -> Goods : Validate fields, price, date and quantity
+else Increase existing stock
+ UI -> Goods : restock(key, quantity)
+ Goods -> Goods : Validate positive whole quantity
+end
+alt Invalid input
+ Goods --> UI : Validation error
+else Valid input
+ Goods -> Store : commit(changes)
+ Store -> Store : Copy current state
+ alt Duplicate ID/barcode or unknown restock key
+  Store --> Goods : Reject staged changes
+ else Accepted item
+  Store -> Store : Stage item and one InventoryMovement
+  alt Save succeeds
+   Store -> Store : Publish staged state
+   Goods --> UI : Success; refresh shared quantity
+  else Save fails
+   Store --> Goods : Discard staged state
+  end
+ end
+end
+UI --> Manager : Updated quantity or failure message
+@enduml

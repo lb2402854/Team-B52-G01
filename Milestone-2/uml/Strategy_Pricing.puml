@@ -1,0 +1,33 @@
+@startuml
+skinparam shadowing false
+skinparam dpi 150
+skinparam DefaultFontName "DejaVu Sans"
+skinparam classBackgroundColor #ECF5F2
+skinparam classBorderColor #33655D
+skinparam ArrowColor #285451
+hide empty members
+class PearlMartApp {
+  - selectedPolicy() : PricingStrategy
+}
+class BillingController <<context>> {
+  - policy : PricingStrategy
+  + startSale(strategy)
+  + quote() : Totals
+  + confirm() : SalesReceipt
+}
+interface PricingStrategy <<strategy>> {
+  + apply(subtotal : BigDecimal) : Totals
+}
+class "PricingStrategy.Standard" as Standard <<concrete strategy>> {
+  + apply(subtotal) : Totals
+}
+class "PricingStrategy.Percentage" as Percentage <<concrete strategy>> {
+  - discountRate : BigDecimal
+  - taxRate : BigDecimal
+  + apply(subtotal) : Totals
+}
+PearlMartApp --> BillingController : starts sale
+BillingController --> "0..1" PricingStrategy : policy
+PricingStrategy <|.. Standard
+PricingStrategy <|.. Percentage
+@enduml

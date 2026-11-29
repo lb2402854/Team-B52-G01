@@ -1,0 +1,14 @@
+G01 | PASS | Registered P300. One addition recorded. | P100=10 P200=5 sale records=0 movements=3
+G02 | PASS | Stock updated. One addition recorded. | P100=12 P200=5 sale records=0 movements=4
+G03 | PASS | Item ID or barcode is already in use. | P100=12 P200=5 sale records=0 movements=4
+G04 | PASS | Name is required. | P100=12 P200=5 sale records=0 movements=4
+G05 | PASS | Quantity must be a positive whole number. | P100=12 P200=5 sale records=0 movements=4
+G06 | PASS | Save failed. No changes were committed. | P100=12 P200=5 sale records=0 movements=4
+S01a | PASS | Subtotal 33.00  |  Discount 3.30  |  Tax 1.49  |  Payable 31.19 | P100=12 P200=5 sale records=0 movements=4
+S01b | PASS | Receipt issued. Stock updated once. | P100=10 P200=4 sale records=1 movements=6
+S02 | PASS | Insufficient stock for P100. Available: 10 | P100=10 P200=4 sale records=1 movements=6
+S03 | PASS | Unknown item: X404 | P100=10 P200=4 sale records=1 movements=6
+S04 | PASS | Quantity must be a positive whole number. | P100=10 P200=4 sale records=1 movements=6
+S05 | PASS | Quantity must be a positive whole number. | P100=10 P200=4 sale records=1 movements=6
+S06 | PASS | Cancellation recorded. Stock unchanged. | P100=10 P200=4 sale records=2 movements=6
+D01 | PASS | Subtotal 33.00  |  Discount 0.00  |  Tax 0.00  |  Payable 33.00 | P100=10 P200=4 sale records=2 movements=6

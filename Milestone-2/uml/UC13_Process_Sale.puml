@@ -1,0 +1,71 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam DefaultFontName "DejaVu Sans"
+skinparam DefaultFontSize 15
+skinparam dpi 145
+skinparam maxMessageSize 180
+skinparam ParticipantPadding 4
+skinparam sequence {
+ ArrowColor #285451
+ LifeLineBorderColor #709892
+ ParticipantBackgroundColor #E5F2EF
+ ParticipantBorderColor #32665E
+ ActorBorderColor #24564D
+ GroupBorderColor #839590
+ GroupHeaderBackgroundColor #E5EFED
+ GroupBackgroundColor #FFFFFF
+}
+actor "Salesperson" as User
+boundary "PearlMartApp" as UI
+control "BillingController" as Billing
+database "Inventory" as Stock
+participant "PricingStrategy" as Price
+User -> UI : Start sale and choose pricing policy
+UI -> UI : Load selected rule; reject invalid rates
+UI -> Billing : startSale(strategy)
+loop Each scanned item
+ UI -> Billing : addLine(key, quantity)
+ Billing -> Stock : find(key)  [UC14]
+ alt Unknown, expired or quantity outside available stock
+  Billing --> UI : Reject line; allow correction
+ else Valid line
+  Billing -> Billing : Retain unit price and cumulative quantity
+ end
+end
+opt Remove an accepted line
+ UI -> Billing : removeLine(key)
+end
+UI -> Billing : quote()  [UC15]
+alt Empty draft
+ Billing --> UI : Calculation error; no confirmation
+else Valid draft
+ Billing -> Price : apply(subtotal)  [UC16]
+ Price --> Billing : Discount, tax and payable
+ Billing --> UI : Show totals
+end
+alt Confirm sale
+ User -> UI : Confirm
+ UI -> Billing : confirm()
+ Billing -> Billing : quote() again; prepare receipt
+ Billing -> Stock : commit(changes)
+ alt Stock changed or commit fails
+  Stock --> Billing : Reject; retain pending draft
+  Billing --> UI : Error; no receipt issued
+ else Save succeeds
+  Stock -> Stock : Publish deductions, movements, sale and receipt
+  Billing --> UI : SalesReceipt; close pending sale
+ end
+else Cancel while pending  [UC17]
+ User -> UI : Request cancellation
+ alt User confirms
+  UI -> Billing : cancel()
+  Billing -> Stock : commit(cancelled transaction)
+  Stock --> Billing : Saved or failure
+  Billing --> UI : Cancelled on success; pending on failure
+ else User declines
+  UI --> User : Resume pending sale
+ end
+end
+@enduml
