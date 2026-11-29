@@ -1,56 +1,62 @@
-package pearlmart.service;
+package service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import pearlmart.model.PayableAmount;
-import pearlmart.model.Sale;
-import pearlmart.model.SaleLine;
+import model.PayableAmount;
+import model.Sale;
+import model.SaleLine;
 
-/**
- * UC15 - Calculate Payable Amount.
- * Calculates each line amount, asks the discount and tax policies (UC16) for the
- * adjustments, and returns the final payable amount. Stock is never changed here.
- */
-public class PricingService {
+public class PricingService{
     private DiscountPolicy discountPolicy;
     private TaxPolicy taxPolicy;
 
-    public PricingService(DiscountPolicy discountPolicy, TaxPolicy taxPolicy) {
-        this.discountPolicy = discountPolicy;
-        this.taxPolicy = taxPolicy;
+    public PricingService(DiscountPolicy discountPolicy,TaxPolicy taxPolicy){
+        this.discountPolicy=discountPolicy;
+        this.taxPolicy=taxPolicy;
     }
 
-    public PayableAmount calculatePayable(Sale sale) throws ValidationException {
-        // UC15 alternative 1a: no valid sale lines
-        if (sale == null || sale.getLines().isEmpty()) {
-            throw new ValidationException("No valid sale lines. Add at least one item first.");
-        }
-        // UC16 alternative 2a: policy missing
-        if (discountPolicy == null || taxPolicy == null) {
-            throw new ValidationException("Discount or tax policy is not defined.");
+    public PayableAmount calculatePayable(Sale sale){
+
+        if(sale==null||sale.getLines().isEmpty()){
+            throw new IllegalArgumentException("Add at least one item first.");
         }
 
-        double subtotal = 0, discountTotal = 0, taxTotal = 0;
-        for (SaleLine line : sale.getLines()) {
-            double lineSubtotal = round(line.getLineSubtotal());
-            double discount = round(discountPolicy.calculateDiscount(line));        // UC16
-            double tax = round(taxPolicy.calculateTax(lineSubtotal - discount));    // UC16
+        if(discountPolicy==null||taxPolicy==null){
+            throw new IllegalArgumentException("Pricing policy is missing.");
+        }
 
-            // UC15 alternative 2a: policy gives an invalid result -> fail, do not invent amounts
-            if (discount < 0 || discount > lineSubtotal || tax < 0
-                    || Double.isNaN(discount) || Double.isNaN(tax)) {
-                throw new ValidationException("Invalid discount or tax result for item "
-                        + line.getItem().getItemId());
+        BigDecimal subtotal=new BigDecimal("0.00");
+        BigDecimal discounts=new BigDecimal("0.00");
+        BigDecimal taxes=new BigDecimal("0.00");
+
+        for(SaleLine line:sale.getLines()){
+
+            if(line.getQuantity()<=0||line.getPrice()==null||line.getPrice().signum()<=0){
+                throw new IllegalArgumentException("Invalid sale line.");
             }
-            line.setAdjustments(discount, tax);
-            subtotal += lineSubtotal;
-            discountTotal += discount;
-            taxTotal += tax;
-        }
-        return new PayableAmount(round(subtotal), round(discountTotal), round(taxTotal));
-    }
 
-    private static double round(double value) {
-        return BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).doubleValue();
+            BigDecimal amount=line.getAmount();
+            BigDecimal discount=discountPolicy.calculateDiscount(line);
+
+            if(discount==null||discount.signum()<0||discount.compareTo(amount)>0){
+                throw new IllegalArgumentException("Invalid discount.");
+            }
+
+            discount=discount.setScale(2,RoundingMode.HALF_UP);
+
+            BigDecimal tax=taxPolicy.calculateTax(amount.subtract(discount));
+
+            if(tax==null||tax.signum()<0){
+                throw new IllegalArgumentException("Invalid tax.");
+            }
+
+            tax=tax.setScale(2,RoundingMode.HALF_UP);
+
+            subtotal=subtotal.add(amount);
+            discounts=discounts.add(discount);
+            taxes=taxes.add(tax);
+        }
+
+        return new PayableAmount(subtotal,discounts,taxes);
     }
 }
