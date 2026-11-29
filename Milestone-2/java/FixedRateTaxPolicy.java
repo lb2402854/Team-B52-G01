@@ -1,18 +1,19 @@
-package pearlmart.service;
+package service;
 
-/** Tax rule: a fixed percentage of the discounted amount (e.g. 0.0 = no tax, 0.05 = 5%). */
-public class FixedRateTaxPolicy implements TaxPolicy {
-    private double rate;
+import java.math.BigDecimal;
 
-    public FixedRateTaxPolicy(double rate) {
-        if (rate < 0 || rate > 1) {
-            throw new IllegalArgumentException("Tax rate must be between 0 and 1");
+public class FixedRateTaxPolicy implements TaxPolicy{
+    private BigDecimal rate;
+
+    public FixedRateTaxPolicy(BigDecimal rate){
+        if(rate==null||rate.signum()<0||rate.compareTo(BigDecimal.ONE)>0){
+            throw new IllegalArgumentException("Invalid tax rate.");
         }
-        this.rate = rate;
+        this.rate=rate;
     }
 
     @Override
-    public double calculateTax(double amount) {
-        return amount * rate;
+    public BigDecimal calculateTax(BigDecimal amount){
+        return amount.multiply(rate);
     }
 }
