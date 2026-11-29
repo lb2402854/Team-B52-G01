@@ -1,153 +1,193 @@
-package pearlmart.service;
+package service;
 
-import pearlmart.model.*;
-import pearlmart.repository.SalesRepository;
-
-import java.util.HashMap;
-import java.util.Map;
+import java.util.ArrayList;
 import java.util.UUID;
+import java.time.Instant;
+import model.*;
+import repository.Inventory;
 
-/**
- * UC13 - Process Sale.
- * Includes UC14 (verify availability, through InventoryService), UC15/UC16
- * (through PricingService) and UC17 - Cancel Current Receipt as an alternative flow.
- *
- * Stock is only deducted in confirmSale(), exactly once. Adding items, calculating
- * and cancelling never change the inventory.
- */
-public class SaleService {
-    private InventoryService inventoryService;
+public class SaleService{
+
+    private Inventory inventory;
     private PricingService pricingService;
-    private SalesRepository salesRepository;
     private Sale currentSale;
 
-    public SaleService(InventoryService inventoryService, PricingService pricingService,
-                       SalesRepository salesRepository) {
-        this.inventoryService = inventoryService;
-        this.pricingService = pricingService;
-        this.salesRepository = salesRepository;
+    public SaleService(Inventory inventory,PricingService pricingService){
+        this.inventory=inventory;
+        this.pricingService=pricingService;
     }
 
-    /** Step 1: create a new pending sale. */
-    public Sale startSale() throws ValidationException {
-        if (currentSale != null && currentSale.isPending() && !currentSale.getLines().isEmpty()) {
-            throw new ValidationException("Finish or cancel the current sale first.");
+    public Sale startSale(){
+
+        if(currentSale!=null&&currentSale.getStatus().equals("PENDING")){
+            throw new IllegalArgumentException("Finish or cancel the current sale first.");
         }
-        currentSale = new Sale(UUID.randomUUID().toString());
+
+        currentSale=new Sale(UUID.randomUUID().toString(),"PENDING",new ArrayList<>(),null);
+
         return currentSale;
     }
 
-    /**
-     * Steps 2-3: add an item to the pending sale.
-     * UC14 checks the item exists and that the TOTAL quantity in this sale is available.
-     * If the item is already in the sale, the quantities are combined in one line.
-     */
-    public SaleLine addItem(String idOrBarcode, int quantity) throws ValidationException {
+    public SaleLine addItem(String key,int quantity){
+
         requirePendingSale();
-        if (idOrBarcode == null || idOrBarcode.isBlank()) {
-            throw new ValidationException("Enter an item ID or barcode.");
-        }
-        if (quantity <= 0) {                                        // UC14 alt 2a
-            throw new ValidationException("Quantity must be a positive number.");
-        }
-        InventoryItem item = inventoryService.findItem(idOrBarcode.trim());
-        if (item == null) {                                          // UC13 alt 2a / UC14 alt 1a
-            throw new ValidationException("Item not found: " + idOrBarcode);
+
+        InventoryItem item=inventory.find(key);
+
+        if(item==null){
+            throw new IllegalArgumentException("Item not found.");
         }
 
-        SaleLine existing = findLine(item.getItemId());
-        int totalQuantity = quantity + (existing == null ? 0 : existing.getQuantity());
-        inventoryService.checkAvailability(item.getItemId(), totalQuantity);  // UC14 (alt 2b)
+        checkAvailability(item,quantity);
 
-        if (existing != null) {
-            currentSale.removeLine(item.getItemId());
+        ArrayList<SaleLine> lines=currentSale.getLines();
+        SaleLine existing=findLine(item.getId());
+        int totalQuantity=quantity;
+
+        if(existing!=null){
+
+            if(quantity>Integer.MAX_VALUE-existing.getQuantity()){
+                throw new IllegalArgumentException("Quantity is too large.");
+            }
+
+            totalQuantity+=existing.getQuantity();
         }
-        SaleLine line = new SaleLine(item, totalQuantity);   // keeps the price at sale time
-        currentSale.addLine(line);
-        currentSale.setPayableAmount(null);                   // totals must be recalculated
+
+        checkAvailability(item,totalQuantity);
+
+        SaleLine line=new SaleLine(item.getId(),item.getName(),
+                item.getPrice(),totalQuantity);
+
+        if(existing!=null){
+
+            line=new SaleLine(existing.getItemId(),existing.getName(),
+                    existing.getPrice(),totalQuantity);
+
+            lines.remove(existing);
+        }
+
+        lines.add(line);
+
+        currentSale=new Sale(currentSale.getId(),"PENDING",lines,null);
+
         return line;
     }
 
-    /** Alternative 2a: remove an invalid or unwanted line. */
-    public void removeLine(String itemId) throws ValidationException {
+    public void removeLine(String itemId){
+
         requirePendingSale();
-        if (findLine(itemId) == null) {
-            throw new ValidationException("This item is not in the sale.");
+
+        SaleLine line=findLine(itemId);
+
+        if(line==null){
+            throw new IllegalArgumentException("Item is not in the sale.");
         }
-        currentSale.removeLine(itemId);
-        currentSale.setPayableAmount(null);
+
+        ArrayList<SaleLine> lines=currentSale.getLines();
+        lines.remove(line);
+
+        currentSale=new Sale(currentSale.getId(),"PENDING",lines,null);
     }
 
-    /** Step 4: UC15 (with UC16) calculates the payable amount. Stock is unchanged. */
-    public PayableAmount calculatePayable() throws ValidationException {
+    public PayableAmount calculatePayable(){
+
         requirePendingSale();
-        PayableAmount amount = pricingService.calculatePayable(currentSale);
-        currentSale.setPayableAmount(amount);
-        return amount;
+
+        return pricingService.calculatePayable(currentSale);
     }
 
-    /**
-     * Steps 5-6: confirm the sale.
-     * Rechecks stock for every line (alt 5b), calculates the total, deducts stock
-     * exactly once, marks the sale completed and generates the SalesReceipt.
-     * If anything fails, the sale stays pending and the inventory is unchanged.
-     */
-    public SalesReceipt confirmSale() throws ValidationException {
+    public SalesReceipt confirmSale(){
+
         requirePendingSale();
-        if (currentSale.getLines().isEmpty()) {
-            throw new ValidationException("Cannot confirm an empty sale.");
-        }
-        // 5b: stock may have changed since the items were added (e.g. by another operation)
-        for (SaleLine line : currentSale.getLines()) {
-            inventoryService.checkAvailability(line.getItem().getItemId(), line.getQuantity());
-        }
-        PayableAmount amount = pricingService.calculatePayable(currentSale);
-        currentSale.setPayableAmount(amount);
 
-        inventoryService.deductStock(currentSale);   // all-or-nothing deduction + SALE movements
+        PayableAmount amount=calculatePayable();
 
-        currentSale.markCompleted();
-        SalesReceipt receipt = new SalesReceipt(generateReceiptNumber(), currentSale);
-        salesRepository.saveSale(currentSale);
-        salesRepository.saveReceipt(receipt);
+        SalesReceipt receipt=new SalesReceipt(
+                currentSale.getId(),
+                currentSale.getLines(),
+                amount.getSubtotal(),
+                amount.getDiscountTotal(),
+                amount.getTaxTotal(),
+                amount.getFinalAmount());
+
+        Sale completed=new Sale(currentSale.getId(),"COMPLETED",
+                currentSale.getLines(),receipt);
+
+        inventory.commit(state->{
+
+            for(SaleLine line:completed.getLines()){
+
+                InventoryItem item=state.require(line.getItemId());
+
+                checkAvailability(item,line.getQuantity());
+
+                int remaining=item.getQuantity()-line.getQuantity();
+
+                state.putItem(item.withQuantity(remaining));
+
+                state.addMovement(new InventoryMovement(
+                        item.getId(),
+                        -line.getQuantity(),
+                        "SALE",
+                        completed.getId(),
+                        Instant.now()));
+            }
+
+            state.putSale(completed);
+        });
+
+        currentSale=completed;
+
         return receipt;
     }
 
-    /** UC17 - Cancel Current Receipt: only while the sale is pending. No stock change. */
-    public void cancelSale() throws ValidationException {
-        if (currentSale == null) {
-            throw new ValidationException("There is no sale to cancel.");
-        }
-        if (!currentSale.isPending()) {                  // UC17 alt 1a
-            throw new ValidationException("This sale is already completed or cancelled.");
-        }
-        currentSale.markCancelled();
-        salesRepository.saveSale(currentSale);           // the cancelled transaction is recorded
+    public void cancelSale(){
+
+        requirePendingSale();
+
+        Sale cancelled=new Sale(currentSale.getId(),"CANCELLED",
+                currentSale.getLines(),null);
+
+        inventory.commit(state->state.putSale(cancelled));
+
+        currentSale=cancelled;
     }
 
-    /** Used by ProcessSaleController to show the lines and totals. */
-    public Sale getCurrentSale() {
+    public Sale getCurrentSale(){
         return currentSale;
     }
 
-    // ---------- helpers ----------
+    private void checkAvailability(InventoryItem item,int quantity){
 
-    private void requirePendingSale() throws ValidationException {
-        if (currentSale == null || !currentSale.isPending()) {
-            throw new ValidationException("Start a new sale first.");
+        if(quantity<=0){
+            throw new IllegalArgumentException(
+                    "Quantity must be positive. Available quantity: "
+                    +item.getQuantity());
+        }
+
+        if(quantity>item.getQuantity()){
+            throw new IllegalArgumentException(
+                    "Insufficient stock. Available quantity: "
+                    +item.getQuantity());
         }
     }
 
-    private SaleLine findLine(String itemId) {
-        for (SaleLine line : currentSale.getLines()) {
-            if (line.getItem().getItemId().equals(itemId)) {
+    private void requirePendingSale(){
+
+        if(currentSale==null||!currentSale.getStatus().equals("PENDING")){
+            throw new IllegalArgumentException("Start a pending sale first.");
+        }
+    }
+
+    private SaleLine findLine(String itemId){
+
+        for(SaleLine line:currentSale.getLines()){
+
+            if(line.getItemId().equals(itemId)){
                 return line;
             }
         }
-        return null;
-    }
 
-    private String generateReceiptNumber() {
-        return "R-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        return null;
     }
 }
