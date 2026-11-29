@@ -1,11 +1,12 @@
-package pearlmart.service;
+package service;
 
-import pearlmart.model.SaleLine;
+import java.math.BigDecimal;
+import model.SaleLine;
 
-/** Discount rule used when no discount applies (UC16 alternative 1a: return zero). */
-public class NoDiscountPolicy implements DiscountPolicy {
+public class NoDiscountPolicy implements DiscountPolicy{
+
     @Override
-    public double calculateDiscount(SaleLine line) {
-        return 0.0;
+    public BigDecimal calculateDiscount(SaleLine line){
+        return BigDecimal.ZERO;
     }
 }
