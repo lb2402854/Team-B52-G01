@@ -1,37 +1,33 @@
-package pearlmart.model;
+package model;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 
-/**
- * Result of UC15 - Calculate Payable Amount.
- * Holds the subtotal, total discount, total tax and the final amount of a sale.
- */
-public class PayableAmount {
-    private double subtotal;
-    private double discountTotal;
-    private double taxTotal;
-    private double finalAmount;
+public class PayableAmount{
+    private BigDecimal subtotal;
+    private BigDecimal discountTotal;
+    private BigDecimal taxTotal;
+    private BigDecimal finalAmount;
 
-    public PayableAmount(double subtotal, double discountTotal, double taxTotal) {
-        this.subtotal = subtotal;
-        this.discountTotal = discountTotal;
-        this.taxTotal = taxTotal;
-        this.finalAmount = round(subtotal - discountTotal + taxTotal);
+    public PayableAmount(BigDecimal subtotal,BigDecimal discountTotal,BigDecimal taxTotal){
+        this.subtotal=subtotal;
+        this.discountTotal=discountTotal;
+        this.taxTotal=taxTotal;
+        finalAmount=subtotal.subtract(discountTotal).add(taxTotal);
     }
 
-    private static double round(double value) {
-        return BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).doubleValue();
+    public BigDecimal getSubtotal(){
+        return subtotal;
     }
 
-    public double getSubtotal() { return subtotal; }
-    public double getDiscountTotal() { return discountTotal; }
-    public double getTaxTotal() { return taxTotal; }
-    public double getFinalAmount() { return finalAmount; }
+    public BigDecimal getDiscountTotal(){
+        return discountTotal;
+    }
 
-    @Override
-    public String toString() {
-        return String.format("Subtotal: %.2f | Discount: %.2f | Tax: %.2f | Total: %.2f",
-                subtotal, discountTotal, taxTotal, finalAmount);
+    public BigDecimal getTaxTotal(){
+        return taxTotal;
+    }
+
+    public BigDecimal getFinalAmount(){
+        return finalAmount;
     }
 }
